@@ -22,3 +22,16 @@ Ingestion Authentication
 [X] Fall back to PostgreSQL on Redis cache miss; validate the key and warm Redis on success.
 [ ] Add bounded in-memory LRU/TTL caching, including short-lived negative caching for unknown key IDs only.
 [X] Add ingestion-auth tests for cache hits/misses, DB fallback, invalid/revoked keys, backend errors, and tenant isolation.
+
+v0.2: findings from v0.1 performance testing (see perf/results/RESULTS.md)
+==========================================================================
+[ ] Indexer data loss: offsets committed past unindexed records; whole fetch dropped on fetches.Errors(); unmarshal failures skipped without DLQ; no rebalance handling. Reproduce with raw --describe output, then fix.
+[ ] Indexer throughput: ES _bulk indexing + one offset commit per batch (size/time triggers, partial bulk failures, retries/DLQ per document).
+[ ] Tenant isolation: ES document id is the client eventid only; tenants can overwrite each other's docs. Scope the id by tenant.
+[ ] Timestamp unit: epoch seconds are stored as epoch millis in ES (dates show 1970). Decide unit/ownership (client vs ingest time) and fix mapping.
+[ ] Diagnosability: log the real error on bad input (e.g. json.Unmarshal) instead of only returning "Invalid Input".
+[ ] Kafka topic config: CreateTopic hardcodes 3 partitions; make it configurable and stop calling it from every service start.
+[ ] Collector hardening: server timeouts, graceful shutdown, request body size limits (http.MaxBytesReader), bulk count limit.
+[ ] Query: bound/clean up PITs (each first page opens a 5m PIT).
+[ ] Logging: structured logging (log/slog) with levels; per-record logs at debug; counters as metrics instead.
+[ ] Observability: pprof + Prometheus metrics (RED per service, consumer lag) before the next perf round.
