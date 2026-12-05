@@ -38,7 +38,7 @@ API_KEY=<key> k6 run perf/log_load_test.js
 The indexer has no HTTP surface, so it is measured by how fast it drains a known backlog,
 via consumer lag.
 
-1. Stop all indexers.
+1. Stop all indexers and **record the starting state** (see "Starting state" below).
 2. Reset the group to the end:
    `docker exec kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 --reset-offsets --to-latest --group log-consumer --topic log --execute`
 3. With indexers stopped, send N logs through the collector (k6), tagged with a unique run id.
@@ -47,7 +47,25 @@ via consumer lag.
 5. Start the indexer(s), output silenced: `./bin/log-indexer &> /dev/null`
    (`log` writes to **stderr**, so `> /dev/null` alone is not enough).
 6. Ctrl-C the sampler once lag reaches 0.
-7. Verify ES gained exactly N documents for the run tag.
+7. Record the end state and verify **ES docs for the run tag + DLQ growth == N**.
+
+## Starting state
+
+Topics and the `logs` index keep data from earlier sessions, so never read an absolute count as
+belonging to the current run. Record before **and** after every run, and use the difference:
+
+| What | How |
+|---|---|
+| DLQ size | `docker exec kafka /opt/kafka/bin/kafka-get-offsets.sh --bootstrap-server localhost:9092 --topic log-dlq` (end offset per partition) |
+| Consumer-group offsets | `docker exec kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 --describe --group log-consumer` |
+| ES docs for this run | count docs with the run tag (e.g. `service: perf-<runid>`). The tag separates this run from older data. |
+
+Nothing consumes `log-dlq`, so it has no consumer group and no lag. Track its size (end offset) instead.
+To inspect it without leaving a group behind (the console consumer uses a throwaway group when `--group` is omitted):
+`docker exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic log-dlq --from-beginning --timeout-ms 10000`
+
+In dev you may also wipe state between sessions (recreate topics and the `logs` index), but measuring
+the change before and after is the habit that also works in production.
 
 ## Measurement protocol
 
@@ -58,7 +76,7 @@ via consumer lag.
   - **Drain rate**: whole run, including the tail. This is real time-to-catch-up.
   - **Steady rate**: the stable middle section, where all workers are busy.
 - **3 repeats** per configuration. Report the median and the range. Overlapping ranges mean "no difference".
-- **Correctness every run**: ES count == N. A rate counts only if no records were lost.
+- **Correctness every run**: ES docs for the run tag + DLQ growth == N. A rate counts only if no records were lost.
 - **One file per run, never overwritten.** Put the configuration in the file name.
 - Change **one variable at a time**, and write down a prediction before each run.
 

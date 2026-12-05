@@ -27,6 +27,7 @@ v0.2: findings from v0.1 performance testing (see perf/results/RESULTS.md)
 ==========================================================================
 [ ] Indexer data loss: offsets committed past unindexed records; whole fetch dropped on fetches.Errors(); unmarshal failures skipped without DLQ; no rebalance handling. Reproduce with raw --describe output, then fix.
 [ ] Indexer throughput: ES _bulk indexing + one offset commit per batch (size/time triggers, partial bulk failures, retries/DLQ per document).
+[ ] DLQ handling: nothing consumes log-dlq. Add detection (alert on growth), inspection, and a replay tool with its own consumer group; don't replay permanent errors.
 [ ] Tenant isolation: ES document id is the client eventid only; tenants can overwrite each other's docs. Scope the id by tenant.
 [ ] Timestamp unit: epoch seconds are stored as epoch millis in ES (dates show 1970). Decide unit/ownership (client vs ingest time) and fix mapping.
 [ ] Diagnosability: log the real error on bad input (e.g. json.Unmarshal) instead of only returning "Invalid Input".

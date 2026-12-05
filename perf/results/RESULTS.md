@@ -53,9 +53,11 @@ Rate = (first lag − last lag) ÷ elapsed time. These are single runs and need 
 ### Correctness (bug)
 
 - One run: 208,842 messages in Kafka, consumer-group offsets committed to the end (lag 0), but only
-  ~100k in ES, with 7 in the DLQ. The middle ~50% of every partition was missing. ES `index_total`
-  shows those records were **never sent to ES**: offsets were committed past unprocessed records,
-  so Kafka will never redeliver them.
+  ~100k in ES, and **0 new DLQ messages** (the `log-dlq` topic held 7 from earlier DLQ testing on
+  previous days). The middle ~50% of every partition was missing. ES `index_total` shows those
+  records were **never sent to ES**, and none reached the DLQ either: the indexer never attempted
+  them, yet committed offsets past them, so Kafka will never redeliver them. This rules out the
+  ES-failure / retry / DLQ path and points at records skipped before `processMessage`.
 - Total lag **rose** 2–6k at times with no producer running (4 and 6 spikes in the 3-worker runs, 0
   with 1 worker). This means committed offsets moved backwards, most likely during rebalances.
 - Suspects in `internal/infra/kafka/consumer.go`: the whole fetch is dropped when `fetches.Errors()`
@@ -63,6 +65,9 @@ Rate = (first lag − last lag) ÷ elapsed time. These are single runs and need 
   Not yet confirmed. Next: capture raw `--describe` output per sample.
 
 ### Other observations
+
+- Nothing consumes `log-dlq` (no consumer group exists for it). Failed records sit there unread;
+  v0.2 needs DLQ detection, inspection and replay.
 
 - ES stores the epoch-seconds `timestamp` as epoch-millis (dates show as 1970-01-21).
 - Each first-page query opens a 5-minute PIT, so PITs can be exhausted under query load.
