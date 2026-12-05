@@ -19,6 +19,11 @@ func NewHandler(producer domain.LogProducer) *LogHandler {
 	return &LogHandler{producer}
 }
 
+func (h *LogHandler) HealthCheck(w http.ResponseWriter, r *http.Request) {
+	defer r.Body.Close()
+	response.OK(w, "good", nil)
+}
+
 func (h *LogHandler) HandleLog(w http.ResponseWriter, r *http.Request) {
 	defer r.Body.Close()
 	switch r.Method {

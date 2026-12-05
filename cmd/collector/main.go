@@ -64,6 +64,7 @@ func main() {
 	logHandler := collector.NewHandler(producer)
 	apiKeyAuthenticator := collector.NewAPIKeyAuthenticator(cache, apiKeyRepo)
 
+	http.Handle("/v1/health", http.HandlerFunc(logHandler.HealthCheck))
 	http.Handle("/v1/log", collector.APIKeyMiddleware(apiKeyAuthenticator)(http.HandlerFunc(logHandler.HandleLog)))
 	http.Handle("/v1/bulklog", collector.APIKeyMiddleware(apiKeyAuthenticator)(http.HandlerFunc(logHandler.HandleBulkLog)))
 	log.Fatal(http.ListenAndServe(":"+cfg.CollectorPort, nil))

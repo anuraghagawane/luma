@@ -239,3 +239,25 @@ func assertPublishedLog(t *testing.T, message publishedLog, wantEventID, wantTen
 		t.Errorf("tenant = %q, want %q", got.Tenant, wantTenant)
 	}
 }
+
+func TestHealthCheck(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/v1/health", nil)
+	res := httptest.NewRecorder()
+
+	handler := NewHandler(&recordingLogProducer{})
+	handler.HealthCheck(res, req)
+
+	if res.Code != http.StatusOK {
+		t.Fatalf("status: %v, want %v", res.Code, http.StatusOK)
+	}
+
+	var body struct {
+		Status string `json:"status"`
+	}
+	if err := json.Unmarshal(res.Body.Bytes(), &body); err != nil {
+		t.Fatalf("failed to unmarshal response: %v", err)
+	}
+	if body.Status != "success" {
+		t.Fatalf(`status: %q, want "success"`, body.Status)
+	}
+}
