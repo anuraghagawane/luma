@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/anuraghagawane/luma/internal/domain"
+	"github.com/anuraghagawane/luma/internal/metrics"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/twmb/franz-go/pkg/kgo"
 )
 
@@ -21,9 +23,10 @@ type FranzConsumer struct {
 	logRepo     domain.LogRepository
 	dlqTopic    string
 	dlqProducer domain.EventProducer
+	metrics     *metrics.Metrics
 }
 
-func NewFranzConsumer(brokers []string, groupID string, topic string, logRepo domain.LogRepository) (*FranzConsumer, error) {
+func NewFranzConsumer(brokers []string, groupID string, topic string, logRepo domain.LogRepository, metrics *metrics.Metrics) (*FranzConsumer, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cl, err := kgo.NewClient(
 		kgo.SeedBrokers(brokers...),
@@ -51,12 +54,14 @@ func NewFranzConsumer(brokers []string, groupID string, topic string, logRepo do
 		logRepo:     logRepo,
 		dlqTopic:    "log-dlq",
 		dlqProducer: dlqProducer,
+		metrics:     metrics,
 	}, nil
 }
 
 func (fc *FranzConsumer) Start() error {
 	fmt.Println("starting consumer...")
 	for {
+		timer := prometheus.NewTimer(fc.metrics.KafkaFetchLoopDuration.WithLabelValues("packet"))
 		select {
 		case <-fc.ctx.Done():
 			return fc.ctx.Err()
@@ -73,6 +78,7 @@ func (fc *FranzConsumer) Start() error {
 
 			iter := fetches.RecordIter()
 			for !iter.Done() {
+				timer := prometheus.NewTimer(fc.metrics.KafkaPerPacketDuration.WithLabelValues("packet"))
 				record := iter.Next()
 
 				var logEntry domain.Log
@@ -82,8 +88,11 @@ func (fc *FranzConsumer) Start() error {
 				}
 
 				fc.processMessage(record, logEntry, fc.commitOffset, fc.sendToDLQ, calculateBackoff)
+				timer.ObserveDuration()
 			}
 		}
+
+		timer.ObserveDuration()
 	}
 }
 
