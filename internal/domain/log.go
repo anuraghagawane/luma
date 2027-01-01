@@ -46,6 +46,11 @@ type LogQuery struct {
 	Limit    int64    `json:"limit"`
 }
 
+type BulkItemResult struct {
+	Index int
+	Err   error
+}
+
 func (q *LogQuery) ValidateAndDefault() error {
 	if q.Tenant == "" {
 		return fmt.Errorf("invalid tenant")
@@ -84,6 +89,7 @@ type LogProducer interface {
 
 type LogRepository interface {
 	Index(ctx context.Context, id string, document Log) error
+	BulkIndex(ctx context.Context, documents []Log) ([]BulkItemResult, error)
 }
 
 type QueryRepository interface {

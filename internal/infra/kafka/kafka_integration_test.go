@@ -238,6 +238,11 @@ func (r *LogRepo) Index(ctx context.Context, id string, document domain.Log) err
 	}
 }
 
+func (m *LogRepo) BulkIndex(ctx context.Context, documents []domain.Log) ([]domain.BulkItemResult, error) {
+	// dummy return to statisfy the interface
+	return []domain.BulkItemResult{}, nil
+}
+
 func TestFranzConsumer_IndexesValidMessage(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()

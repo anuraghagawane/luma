@@ -33,6 +33,11 @@ func (m *MockLogRepository) Index(ctx context.Context, id string, document domai
 	return nil
 }
 
+func (m *MockLogRepository) BulkIndex(ctx context.Context, documents []domain.Log) ([]domain.BulkItemResult, error) {
+	// dummy return to statisfy the interface
+	return []domain.BulkItemResult{}, nil
+}
+
 func (m *MockLogRepository) GetCallCount() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()

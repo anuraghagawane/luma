@@ -18,8 +18,12 @@ import (
 	"github.com/elastic/go-elasticsearch/v9"
 	"github.com/elastic/go-elasticsearch/v9/typedapi/esdsl"
 	"github.com/elastic/go-elasticsearch/v9/typedapi/types"
+	"github.com/elastic/go-elasticsearch/v9/typedapi/types/enums/operationtype"
 	"github.com/elastic/go-elasticsearch/v9/typedapi/types/enums/sortorder"
 )
+
+// Maximum allowed limit for ES _id
+const maxESIDBytes int = 512
 
 type LogRepo struct {
 	client *elasticsearch.TypedClient
@@ -35,6 +39,7 @@ func NewLogRepo(addresses []string, index string) (*LogRepo, error) {
 					InsecureSkipVerify: true, // Disables TLS certificate validation
 				},
 			}),
+			elastictransport.WithDisableRetry(),
 		),
 	)
 	if err != nil {
@@ -66,23 +71,113 @@ func (r *LogRepo) Index(ctx context.Context, id string, document domain.Log) err
 	return nil
 }
 
+func (r *LogRepo) BulkIndex(ctx context.Context, documents []domain.Log) ([]domain.BulkItemResult, error) {
+	if len(documents) == 0 {
+		return []domain.BulkItemResult{}, nil
+	}
+	bulk := r.client.Bulk()
+
+	bulkResult := make([]domain.BulkItemResult, len(documents))
+	sent := make([]int, 0, len(documents))
+	for i, document := range documents {
+		if err := validateForIndex(document); err != nil {
+			bulkResult[i].Index = i
+			bulkResult[i].Err = err
+			continue
+		}
+		if err := bulk.IndexOp(types.IndexOperation{
+			Index_: &r.index,
+			Id_:    &document.EventID,
+		}, document); err != nil {
+			// this cannot fail, still returning whole error for safety
+			return nil, fmt.Errorf("failed to insert in bulk: %w", err)
+		}
+
+		sent = append(sent, i)
+	}
+
+	if len(sent) == 0 {
+		return bulkResult, nil
+	}
+
+	res, err := bulk.Do(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("bulk index: %w", convertESErrorToDomain(err))
+	}
+
+	if len(res.Items) != len(sent) {
+		return nil, fmt.Errorf("index count does not match the document count, Indexed: %d, Provided: %d", len(res.Items), len(sent))
+	}
+
+	for j, item := range res.Items {
+		itemRes, ok := item[operationtype.Index]
+		i := sent[j]
+		if !ok {
+			bulkResult[i] = domain.BulkItemResult{
+				Index: i,
+				Err: &domain.LogError{
+					Type:    domain.ErrorTypeRetryable,
+					Message: fmt.Sprintf("bulk response item %d has no %q result", i, operationtype.Index),
+				},
+			}
+			continue
+		}
+		bulkResult[i] = domain.BulkItemResult{
+			Index: i,
+			Err:   itemError(itemRes),
+		}
+	}
+	return bulkResult, nil
+}
+
+func validateForIndex(doc domain.Log) error {
+	if len(doc.EventID) > maxESIDBytes {
+		return &domain.LogError{
+			Type:    domain.ErrorTypePermanent,
+			Message: fmt.Sprintf("error: event id is %d bytes, max %d", len(doc.EventID), maxESIDBytes),
+		}
+	}
+	return nil
+}
+
+func itemError(ri types.ResponseItem) error {
+	if ri.Status >= 200 && ri.Status < 300 {
+		return nil
+	}
+
+	msg := fmt.Sprintf("bulk item failed with status %d", ri.Status)
+	if ri.Error != nil {
+		msg = ri.Error.Type
+		if ri.Error.Reason != nil {
+			msg += ": " + *ri.Error.Reason
+		}
+	}
+
+	return &domain.LogError{
+		Type:    classifyStatus(ri.Status),
+		Code:    ri.Status,
+		Message: msg,
+	}
+}
+
+func classifyStatus(status int) domain.ErrorType {
+	switch {
+	case status == http.StatusTooManyRequests, status >= 500:
+		return domain.ErrorTypeRetryable
+	case status >= 400:
+		return domain.ErrorTypePermanent
+	default:
+		return domain.ErrorTypeRetryable
+	}
+}
+
 func convertESErrorToDomain(err error) error {
 	var apiErr *types.ElasticsearchError
 	if errors.As(err, &apiErr) {
-		if apiErr.Status >= 500 || apiErr.Status == 429 {
-			return &domain.LogError{
-				Type:    domain.ErrorTypeRetryable,
-				Message: err.Error(),
-				Code:    apiErr.Status,
-			}
-		}
-
-		if apiErr.Status >= 400 && apiErr.Status < 500 {
-			return &domain.LogError{
-				Type:    domain.ErrorTypePermanent,
-				Message: err.Error(),
-				Code:    apiErr.Status,
-			}
+		return &domain.LogError{
+			Type:    classifyStatus(apiErr.Status),
+			Message: err.Error(),
+			Code:    apiErr.Status,
 		}
 	}
 

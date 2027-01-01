@@ -101,7 +101,7 @@ func (fc *FranzConsumer) processMessage(record *kgo.Record, logEntry domain.Log,
 			break
 		}
 
-		if !isRetryable(err) {
+		if !domain.IsRetryable(err) {
 			break
 		}
 
@@ -117,7 +117,7 @@ func (fc *FranzConsumer) processMessage(record *kgo.Record, logEntry domain.Log,
 	if err == nil {
 		log.Printf("Successfully indexed %s", logEntry.EventID)
 		commitFn(record)
-	} else if isRetryable(err) {
+	} else if domain.IsRetryable(err) {
 		log.Printf("Max retries exhausted for %s, sending to DLQ", logEntry.EventID)
 		dlqErr := sendDLQFn(logEntry, err, "retryable", MAX_RETRIES)
 		if dlqErr == nil {
@@ -176,6 +176,6 @@ func (fc *FranzConsumer) sendToDLQ(logEntry domain.Log, failureErr error, errorT
 func (fc *FranzConsumer) Close() error {
 	fc.cancel()
 	fc.client.Close()
-	fc.dlqProducer.Close()
+	_ = fc.dlqProducer.Close()
 	return nil
 }
